@@ -135,7 +135,7 @@
 const POSE_KEYS = ['rest','clap','like','point','hold'];
 const poses = {};
 for (const k of POSE_KEYS) poses[k] = document.getElementById('p-'+k);
-const V = '?v=11';
+const V = '?v=12';
 let boxArt = null, voiceClips = {}, kbProducts = [];
 let holdPlate = null; // data URL of the plain hold pose plate
 
@@ -264,33 +264,87 @@ async function gesture(name) {
 }
 
 // ---------- products ----------
-// local product matching: exact keyword hit, else word-token scoring over name/keywords/intros. No network.
-const QSTOP = new Set(['the','a','an','of','for','and','or','in','on','to','me','about','what','is','are','do','does','you','have','i','want','need','please','tell','show','any','valve','valves','vantec','product','products','price','buy','من','عن','في','على','الى','إلى','عندك','عندكم','ايه','إيه','محتاج','عايز','عاوز','ممكن','لو','سمحت','هل','موجود','منتج','منتجات','محبس','صمام','بتوع','بتاع']);
-function findProducts(q, max = 3) {
-  const padded = ' ' + q.toLowerCase() + ' ';
-  const exact = kbProducts.filter(p => (p.keywords || []).some(k => k && k.length > 2 && padded.includes(k.toLowerCase())));
-  if (exact.length) return exact.slice(0, max);
-  const toks = q.toLowerCase().replace(/[.,!?;:'"()\[\]{}،؟\/\-_]+/g, ' ').split(/\s+/).filter(t => t.length >= 3 && !QSTOP.has(t));
-  // common Arabic type-words also search their English equivalent (names/intros are bilingual)
-  const QALIAS = { 'فلنجة':'flange', 'فلانشة':'flange', 'فلنجات':'flange', 'بوابة':'gate', 'سكينة':'gate', 'وصلة':'coupling', 'وصلات':'coupling', 'عوامة':'float', 'رجوع':'check' };
-  for (const t of toks.slice()) if (QALIAS[t]) toks.push(QALIAS[t]);
-  if (!toks.length) return [];
-  const scored = [];
-  for (const p of kbProducts) {
-    const nameHay = ((p.name || '') + ' ' + (p.keywords || []).join(' ')).toLowerCase();
-    const introHay = ((p.intro || '') + ' ' + (p.intro_en || '')).toLowerCase();
-    let sc = 0;
-    for (const t of toks) {
-      if (nameHay.includes(t)) sc += 2;
-      else if (introHay.includes(t)) sc += 1;
-    }
-    if (sc > 0) scored.push([sc, p]);
+// MATCHER-START
+// generic local product matcher: the index is auto-built at runtime from every product's
+// name, keywords and AR/EN intros (type, category, model code and spec words). No network.
+const QSTOP = new Set(['the','a','an','of','for','and','or','in','on','to','me','about','what','is','are','do','does','did','you','your','have','has','i','my','want','need','please','tell','show','any','how','who','when','where','why','can','could','this','that','with','from','get','give','it','its','be','was','were','will','would','should','am','hi','hello','hey','thanks','thank','ok','okay','yes','no','not','valve','valves','vantec','product','products','price','buy','size','sizes','من','عن','في','علي','الي','عندك','عندكم','عندي','عندنا','ايه','محتاج','محتاجه','عايز','عايزه','عاوز','عاوزه','ممكن','لو','سمحت','هل','موجود','موجوده','منتج','منتجات','محبس','محابس','صمام','صمامات','بتوع','بتاع','بتاعه','ازاي','كيف','مين','فين','امتي','ليه','ليش','هو','هي','انت','انا','ده','دي','اللي','تمام','شكرا','اه','لا','نعم','مش','بس','كمان','جدا','عارف','عند','مع','معي','معلومات','عايزه','ايهما','كل','كلها']);
+function normAr(s) { return s.replace(/[\u064B-\u0652\u0670]/g, '').replace(/[\u0623\u0625\u0622\u0671]/g, '\u0627').replace(/\u0649/g, '\u064A').replace(/\u0624/g, '\u0648').replace(/\u0626/g, '\u064A').replace(/\u0629/g, '\u0647'); }
+function stemTok(t) {
+  if (/^ال..+/.test(t) && t.length > 4) t = t.slice(2);
+  if (/^[a-z0-9]/.test(t)) {
+    if (t.length > 4 && /ies$/.test(t)) t = t.slice(0, -3) + 'y';
+    else if (t.length > 4 && /(ses|xes|zes|ches|shes)$/.test(t)) t = t.slice(0, -2);
+    else if (t.length > 3 && /s$/.test(t) && !/ss$/.test(t)) t = t.slice(0, -1);
+    if (t.length > 6 && /ing$/.test(t)) t = t.slice(0, -3);
+    else if (t.length > 5 && /ed$/.test(t)) t = t.slice(0, -2);
+  } else {
+    if (t.length > 4 && /ات$/.test(t)) t = t.slice(0, -2);
+    else if (t.length > 4 && /(ون|ين)$/.test(t)) t = t.slice(0, -2);
   }
-  if (!scored.length) return [];
-  scored.sort((a, b) => b[0] - a[0]);
-  const best = scored[0][0];
-  return scored.filter(s => s[0] === best).slice(0, max).map(s => s[1]);
+  return t;
 }
+function qtoks(s) { return normAr(String(s).toLowerCase()).replace(/[^a-z0-9\u0600-\u06FF]+/g, ' ').split(/\s+/).filter(Boolean); }
+function editDist(a, b, max) {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let prev = []; for (let j = 0; j <= b.length; j++) prev[j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i]; let rowMin = i;
+    for (let j = 1; j <= b.length; j++) {
+      const c = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      cur[j] = c; if (c < rowMin) rowMin = c;
+    }
+    if (rowMin > max) return max + 1;
+    prev = cur;
+  }
+  return prev[b.length];
+}
+let GIDX = null;
+function buildIndex() {
+  GIDX = { name: new Map(), intro: new Map(), len: kbProducts.length };
+  kbProducts.forEach((p, i) => {
+    for (const t of new Set(qtoks((p.name || '') + ' ' + (p.keywords || []).join(' ')).map(stemTok))) {
+      if (!GIDX.name.has(t)) GIDX.name.set(t, []);
+      GIDX.name.get(t).push(i);
+    }
+    for (const t of new Set(qtoks((p.intro || '') + ' ' + (p.intro_en || '')).map(stemTok))) {
+      if (!GIDX.intro.has(t)) GIDX.intro.set(t, []);
+      GIDX.intro.get(t).push(i);
+    }
+  });
+}
+// a few Arabic type-words also search their English equivalent (index terms are mostly English)
+const QALIAS = { 'فلنجه': 'flange', 'فلانشه': 'flange', 'فلنجات': 'flange', 'بوابه': 'gate', 'سكينه': 'gate', 'وصله': 'coupling', 'وصلات': 'coupling', 'عوامه': 'float', 'رجوع': 'check', 'فراشه': 'butterfly', 'كوره': 'ball', 'مصفاه': 'strainer', 'مصفي': 'strainer', 'خرطوم': 'hose', 'مشغل': 'actuator', 'تمدد': 'expansion', 'حريق': 'fire', 'مياه': 'water' };
+function findProducts(q, max = 3) {
+  if (!kbProducts.length) return [];
+  if (!GIDX || GIDX.len !== kbProducts.length) buildIndex();
+  let raw = qtoks(q);
+  for (const t of raw.slice()) if (QALIAS[t]) raw.push(QALIAS[t]);
+  const toks = [...new Set(raw.map(stemTok).filter(t => t.length >= 2 && !QSTOP.has(t)))];
+  if (!toks.length) return [];
+  const padded = ' ' + String(q).toLowerCase() + ' ';
+  const scores = new Array(kbProducts.length).fill(0);
+  kbProducts.forEach((p, i) => { // exact keyword phrase / model code in the query: strongest signal
+    if ((p.keywords || []).some(k => k && k.length > 2 && padded.includes(k.toLowerCase()))) scores[i] += 100;
+  });
+  for (const t of toks) {
+    const maxd = t.length >= 7 ? 2 : (t.length >= 4 ? 1 : 0);
+    for (const [map, w] of [[GIDX.name, 3], [GIDX.intro, 1]]) {
+      for (const [it, idxs] of map) {
+        let m = 0;
+        if (it === t) m = 2;
+        else if (t.length >= 4 && it.length >= 4 && (it.startsWith(t) || t.startsWith(it))) m = 1;
+        else if (maxd && editDist(t, it, maxd) <= maxd) m = 1;
+        if (!m) continue;
+        const codeBonus = (map === GIDX.name && m === 2 && /[a-z]/.test(it) && /\d/.test(it)) ? 4 : 0;
+        for (const i of idxs) scores[i] += w * m + codeBonus;
+      }
+    }
+  }
+  const order = scores.map((s, i) => [s, i]).filter(x => x[0] >= 2).sort((a, b) => b[0] - a[0]);
+  return order.slice(0, max).map(x => kbProducts[x[1]]);
+}
+// MATCHER-END
+
 function loadImg(src) {
   return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
 }
