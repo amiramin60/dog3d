@@ -258,7 +258,13 @@ function speak(t) {
 function showBubble(t) { bubble.textContent = t; bubble.classList.add('on'); }
 function hideBubble() { bubble.classList.remove('on'); }
 
-const SYS = 'أنت كلب مساعد أنيق وودود بيرد على أسئلة عامة. جاوب بالعربية بشكل بسيط وواضح في سطرين على الأكثر، بمعلومة صحيحة ومفيدة. لو السؤال عن أشخاص بعينهم أو عن صاحب الصفحة، اعتذر بلباقة ووضّح إنك متخصص في الأسئلة العامة بس. السؤال: ';
+let KB = '';
+fetch('kb.json').then(r => r.ok ? r.json() : null).then(j => { if (j && j.text) KB = j.text; }).catch(() => {});
+function buildPrompt(q) {
+  let p = 'أنت كلب مساعد أنيق وودود متخصص في منتجات إكسسوارات Vantec وبيرد على الأسئلة العامة كمان. جاوب بالعربية بشكل بسيط وواضح في سطرين على الأكثر، بمعلومة صحيحة ومفيدة. لو السؤال عن أشخاص بعينهم أو عن صاحب الصفحة، اعتذر بلباقة ووضّح إنك متخصص في المنتجات والأسئلة العامة بس.';
+  if (KB) p += '\n\nمعلومات موثقة عن منتجات Vantec، اعتمد عليها لما السؤال عنها:\n' + KB + '\n\n';
+  return p + ' السؤال: ' + q;
+}
 
 async function ask() {
   const inp = document.getElementById('q');
@@ -273,7 +279,7 @@ async function ask() {
   try {
     const ctl = new AbortController();
     const to = setTimeout(() => ctl.abort(), 25000);
-    const r = await fetch('https://text.pollinations.ai/' + encodeURIComponent(SYS + q), { signal: ctl.signal });
+    const r = await fetch('https://text.pollinations.ai/' + encodeURIComponent(buildPrompt(q)), { signal: ctl.signal });
     clearTimeout(to);
     if (!r.ok) throw 0;
     answer = (await r.text()).trim();
