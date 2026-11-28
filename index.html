@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>اسأل الكلب الأنيق</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { height:100%; }
+  body {
+    font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+    background: radial-gradient(120% 90% at 50% 0%, #2a2f45 0%, #171a28 45%, #0d0f18 100%);
+    color:#f2ead9; overflow:hidden; user-select:none;
+  }
+  header { position:fixed; top:0; left:0; right:0; text-align:center; padding:14px 12px 4px; z-index:5; }
+  header h1 { font-size:clamp(20px,4.5vw,30px); font-weight:700; letter-spacing:.5px; color:#f5e7c8; text-shadow:0 2px 14px rgba(0,0,0,.5); }
+  header p { font-size:clamp(12px,2.6vw,15px); color:#b9aec9; margin-top:4px; }
+  .stage {
+    position:fixed; inset:0; perspective:900px; perspective-origin:50% 30%;
+    display:flex; align-items:flex-end; justify-content:center;
+  }
+  .spot {
+    position:absolute; left:50%; top:6%; width:130vmin; height:90vmin; transform:translateX(-50%);
+    background:radial-gradient(50% 55% at 50% 30%, rgba(255,238,200,.14), rgba(255,238,200,.04) 55%, transparent 75%);
+    pointer-events:none;
+  }
+  .floor {
+    position:absolute; left:0; right:0; bottom:0; height:26%;
+    background:linear-gradient(180deg, rgba(255,255,255,.045), rgba(0,0,0,.28));
+    border-top:1px solid rgba(255,255,255,.06);
+  }
+  .walker { position:relative; transform:translateX(60vw); will-change:transform; }
+  .sway { transform-style:preserve-3d; will-change:transform; }
+  .dogbox { position:relative; width:min(74vw, 58vh, 480px); aspect-ratio:1; transform-style:preserve-3d; }
+  .dogbox img.pose {
+    position:absolute; inset:0; width:100%; height:100%; object-fit:contain;
+    opacity:0; transition:opacity .28s ease;
+    -webkit-box-reflect: below -4% linear-gradient(transparent 62%, rgba(255,255,255,.10));
+  }
+  .dogbox img.pose.on { opacity:1; }
+  .dogbox img.blink {
+    position:absolute; left:43.22%; top:13.11%; width:9.67%; height:auto;
+    opacity:0; pointer-events:none;
+  }
+  .shadow {
+    position:absolute; left:50%; bottom:-2.5%; width:56%; height:5.5%;
+    transform:translateX(-50%);
+    background:radial-gradient(50% 50% at 50% 50%, rgba(0,0,0,.55), transparent 70%);
+    border-radius:50%; pointer-events:none;
+  }
+  .bubble {
+    position:fixed; top:calc(14% ); right:calc(50% + min(6vw, 40px)); max-width:min(44vw, 330px);
+    background:#fbf7ee; color:#23222b; padding:12px 16px; border-radius:16px 16px 4px 16px;
+    font-size:clamp(13px,3vw,16px); line-height:1.75; box-shadow:0 10px 30px rgba(0,0,0,.45);
+    opacity:0; transform:translateY(8px); transition:opacity .25s, transform .25s; z-index:6;
+    pointer-events:none;
+  }
+  .bubble.on { opacity:1; transform:translateY(0); }
+  .bubble::after {
+    content:""; position:absolute; left:-9px; bottom:10px; border:10px solid transparent;
+    border-right-color:#fbf7ee; border-left:0;
+  }
+  .controls {
+    position:fixed; left:0; right:0; bottom:0; z-index:7;
+    padding:10px 12px calc(12px + env(safe-area-inset-bottom));
+    display:flex; flex-direction:column; gap:9px; align-items:center;
+    background:linear-gradient(0deg, rgba(9,10,16,.88), rgba(9,10,16,0));
+  }
+  .moves { display:flex; gap:8px; flex-wrap:wrap; justify-content:center; }
+  .moves button {
+    font-family:inherit; font-size:clamp(13px,3vw,15px); font-weight:600; color:#f5e7c8;
+    background:rgba(255,255,255,.07); border:1px solid rgba(245,231,200,.28);
+    padding:8px 16px; border-radius:999px; cursor:pointer; backdrop-filter:blur(6px);
+    transition:background .2s, transform .15s;
+  }
+  .moves button:active { transform:scale(.94); background:rgba(255,255,255,.16); }
+  .askrow { display:flex; gap:8px; width:min(94vw, 560px); }
+  .askrow input {
+    flex:1; font-family:inherit; font-size:clamp(14px,3.2vw,16px); color:#f2ead9;
+    background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.2);
+    border-radius:999px; padding:11px 18px; outline:none;
+  }
+  .askrow input::placeholder { color:#9b93ad; }
+  .askrow button {
+    font-family:inherit; font-size:clamp(14px,3.2vw,16px); font-weight:700; color:#1c1420;
+    background:linear-gradient(135deg,#f0d9a0,#d9a95e); border:0; border-radius:999px;
+    padding:11px 22px; cursor:pointer; transition:transform .15s, filter .2s;
+  }
+  .askrow button:active { transform:scale(.95); }
+  .askrow button:disabled { filter:grayscale(.7); opacity:.6; }
+</style>
+</head>
+<body>
+<header>
+  <h1>اسأل أي حاجة</h1>
+  <p>كلب أنيق بيرد على الأسئلة العامة، وبيمشي ويصفّق ويعمل لايك ويشاور</p>
+</header>
+
+<div class="stage">
+  <div class="spot"></div>
+  <div class="floor"></div>
+  <div class="walker" id="walker">
+    <div class="sway" id="sway">
+      <div class="dogbox" id="dogbox">
+        <img class="pose" data-pose="rest"  id="p-rest"  alt="">
+        <img class="pose" data-pose="clap"  id="p-clap"  alt="">
+        <img class="pose" data-pose="like"  id="p-like"  alt="">
+        <img class="pose" data-pose="point" id="p-point" alt="">
+        <img class="pose" data-pose="walk1" id="p-walk1" alt="">
+        <img class="pose" data-pose="walk2" id="p-walk2" alt="">
+        <img class="blink" id="blink" alt="">
+      </div>
+    </div>
+    <div class="shadow" id="shadow"></div>
+  </div>
+</div>
+
+<div class="bubble" id="bubble"></div>
+
+<div class="controls">
+  <div class="moves">
+    <button id="b-walk">امشي 🐾</button>
+    <button id="b-clap">صفّق 👏</button>
+    <button id="b-like">لايك 👍</button>
+    <button id="b-point">شاور 👉</button>
+  </div>
+  <div class="askrow">
+    <input id="q" type="text" placeholder="اكتب أي سؤال عام... مثلا: ما هي عاصمة اليابان؟" enterkeyhint="send">
+    <button id="b-ask">اسأل</button>
+  </div>
+</div>
+
+<script>
+const poses = {};
+for (const k of ['rest','clap','like','point','walk1','walk2']) {
+  document.getElementById('p-'+k).src = k + '.webp';
+  poses[k] = document.getElementById('p-'+k);
+}
+document.getElementById('blink').src = 'eye.webp';
+
+const walker = document.getElementById('walker');
+const sway = document.getElementById('sway');
+const bubble = document.getElementById('bubble');
+const blinkEl = document.getElementById('blink');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let cur = null, walking = false, busy = false, facingFlip = false;
+
+function setPose(name) {
+  if (cur === name) return;
+  for (const k in poses) poses[k].classList.toggle('on', k === name);
+  cur = name;
+}
+
+// gentle pseudo-3D sway + breathing, always on
+let t0 = performance.now();
+(function idle(now) {
+  const t = (now - t0) / 1000;
+  if (!walking) {
+    const ry = Math.sin(t * 0.7) * 2.6;
+    const br = 1 + Math.sin(t * 1.9) * 0.006;
+    sway.style.transform = (facingFlip ? 'scaleX(-1) ' : '') + `rotateY(${ry}deg) scaleY(${br})`;
+  }
+  requestAnimationFrame(idle);
+})(t0);
+
+// blinking (rest pose only)
+(function blinkLoop() {
+  setTimeout(() => {
+    if (cur === 'rest' && !walking) {
+      blinkEl.style.opacity = 1;
+      setTimeout(() => blinkEl.style.opacity = 0, 130);
+    }
+    blinkLoop();
+  }, 2600 + Math.random() * 3200);
+})();
+
+async function walk(dxVw, durMs) {
+  walking = true;
+  const startX = walker._x || 0, endX = startX + dxVw;
+  const t0 = performance.now();
+  let frame = false, lastSwap = 0;
+  return new Promise(res => {
+    (function step(now) {
+      const p = Math.min(1, (now - t0) / durMs);
+      const e = p < .5 ? 2*p*p : 1 - Math.pow(-2*p+2, 2)/2; // easeInOutQuad
+      const x = startX + dxVw * e;
+      const bob = -Math.abs(Math.sin(p * durMs / 340 * Math.PI)) * 7;
+      walker._x = x;
+      walker.style.transform = `translateX(${x}vw) translateY(${bob}px)`;
+      if (now - lastSwap > 340) { frame = !frame; setPose(frame ? 'walk1' : 'walk2'); lastSwap = now; }
+      if (p < 1) requestAnimationFrame(step);
+      else { walking = false; res(); }
+    })(performance.now());
+  });
+}
+
+async function enterStage() {
+  setPose('walk1');
+  await walk(-60, 3800);   // from off-screen right to center (facing left)
+  setPose('rest');
+  sway.style.transition = 'transform .3s';
+  sway.style.transform = 'rotateX(7deg)'; // little bow
+  await sleep(320);
+  sway.style.transform = '';
+  await sleep(250);
+  sway.style.transition = '';
+}
+
+async function gesture(name, holdMs) {
+  if (busy || walking) return;
+  busy = true;
+  setPose(name);
+  if (name === 'clap') {
+    for (let i = 0; i < 3; i++) {
+      sway.style.transition = 'transform .12s';
+      sway.style.transform = 'scale(1.035)';
+      await sleep(130);
+      sway.style.transform = '';
+      await sleep(130);
+    }
+    sway.style.transition = '';
+  } else {
+    await sleep(holdMs);
+  }
+  setPose('rest');
+  busy = false;
+}
+
+async function walkShow() {
+  if (busy || walking) return;
+  busy = true;
+  await walk(-30, 2600);          // to the left (faces left already)
+  facingFlip = true;
+  sway.style.transform = 'scaleX(-1)';
+  await walk(30, 2600);           // back to center (flipped = facing right)
+  facingFlip = false;
+  sway.style.transform = '';
+  setPose('rest');
+  busy = false;
+}
+
+let voices = [];
+function loadVoices(){ try { voices = speechSynthesis.getVoices(); } catch(e){} }
+if ('speechSynthesis' in window) { loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
+function speak(t) {
+  try {
+    const u = new SpeechSynthesisUtterance(t);
+    const v = voices.find(v => v.lang && v.lang.toLowerCase().startsWith('ar'));
+    if (v) u.voice = v;
+    u.rate = 1; u.pitch = 1.05;
+    speechSynthesis.cancel();
+    speechSynthesis.speak(u);
+  } catch(e) {}
+}
+
+function showBubble(t) { bubble.textContent = t; bubble.classList.add('on'); }
+function hideBubble() { bubble.classList.remove('on'); }
+
+const SYS = 'أنت كلب مساعد أنيق وودود بيرد على أسئلة عامة. جاوب بالعربية بشكل بسيط وواضح في سطرين على الأكثر، بمعلومة صحيحة ومفيدة. لو السؤال عن أشخاص بعينهم أو عن صاحب الصفحة، اعتذر بلباقة ووضّح إنك متخصص في الأسئلة العامة بس. السؤال: ';
+
+async function ask() {
+  const inp = document.getElementById('q');
+  const btn = document.getElementById('b-ask');
+  const q = inp.value.trim();
+  if (!q || busy) return;
+  busy = true; btn.disabled = true;
+  inp.value = '';
+  showBubble('بفكّر... 🤔');
+  setPose('point');
+  let answer;
+  try {
+    const ctl = new AbortController();
+    const to = setTimeout(() => ctl.abort(), 25000);
+    const r = await fetch('https://text.pollinations.ai/' + encodeURIComponent(SYS + q), { signal: ctl.signal });
+    clearTimeout(to);
+    if (!r.ok) throw 0;
+    answer = (await r.text()).trim();
+    if (!answer) throw 0;
+  } catch(e) {
+    answer = 'معلش، الاتصال وقف عندي دلوقتي. جرّب تاني بعد ثواني 🌹';
+  }
+  showBubble(answer);
+  setPose(answer.startsWith('معلش') ? 'rest' : (Math.random() < .5 ? 'like' : 'clap'));
+  speak(answer);
+  await sleep(2600);
+  setPose('rest');
+  busy = false; btn.disabled = false;
+  document.getElementById('q').focus();
+}
+
+document.getElementById('b-ask').onclick = ask;
+document.getElementById('q').addEventListener('keydown', e => { if (e.key === 'Enter') ask(); });
+document.getElementById('b-walk').onclick = walkShow;
+document.getElementById('b-clap').onclick = () => gesture('clap');
+document.getElementById('b-like').onclick = () => gesture('like', 2000);
+document.getElementById('b-point').onclick = () => gesture('point', 1800);
+
+enterStage();
+</script>
+</body>
+</html>
