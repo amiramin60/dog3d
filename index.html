@@ -9,13 +9,17 @@
   html,body { height:100%; }
   body {
     font-family: "Segoe UI", Tahoma, Arial, sans-serif;
-    background: radial-gradient(120% 90% at 50% 0%, #2a2f45 0%, #171a28 45%, #0d0f18 100%);
+    background: #15294f;
     color:#f2ead9; overflow:hidden; user-select:none;
   }
+  #bg { position:fixed; inset:0; background-size:cover; background-position:center; z-index:0; }
+  #bgTint { position:fixed; inset:0; z-index:1;
+    background:linear-gradient(180deg, rgba(21,41,79,.62), rgba(21,41,79,.38) 45%, rgba(13,24,48,.72)); }
   header { position:fixed; top:0; left:0; right:0; text-align:center; padding:14px 12px 4px; z-index:5; }
-  header h1 { font-size:clamp(20px,4.5vw,30px); font-weight:700; letter-spacing:.5px; color:#f5e7c8; text-shadow:0 2px 14px rgba(0,0,0,.5); }
-  header p { font-size:clamp(12px,2.6vw,15px); color:#b9aec9; margin-top:4px; }
+  header h1 { font-size:clamp(20px,4.5vw,30px); font-weight:700; letter-spacing:.5px; color:#ffffff; text-shadow:0 2px 14px rgba(0,0,0,.5); }
+  header p { font-size:clamp(12px,2.6vw,15px); color:#cdd9f2; margin-top:4px; }
   .stage {
+    z-index:2;
     position:fixed; inset:0; perspective:900px; perspective-origin:50% 30%;
     display:flex; align-items:flex-end; justify-content:center;
   }
@@ -56,6 +60,14 @@
     pointer-events:none;
   }
   .bubble.on { opacity:1; transform:translateY(0); }
+  #boxwrap { position:fixed; z-index:4; left:calc(50% + 9vmin); bottom:9%;
+    width:min(24vw, 20vh, 170px); aspect-ratio:1; pointer-events:none; }
+  #boxImg { width:100%; height:100%; object-fit:contain; filter:drop-shadow(0 10px 14px rgba(0,0,0,.4)); }
+  #prodImg { position:absolute; left:50%; bottom:55%; width:88%; transform:translate(-50%, 40%) scale(.4);
+    opacity:0; transition:transform .7s cubic-bezier(.2,1.4,.4,1), opacity .4s;
+    filter:drop-shadow(0 8px 16px rgba(0,0,0,.45)); }
+  #prodImg.up { transform:translate(-50%, -70%) scale(1) rotateY(360deg); opacity:1;
+    transition:transform .9s cubic-bezier(.2,1.3,.4,1), opacity .35s; }
   .bubble::after {
     content:""; position:absolute; left:-9px; bottom:10px; border:10px solid transparent;
     border-right-color:#fbf7ee; border-left:0;
@@ -68,8 +80,8 @@
   }
   .moves { display:flex; gap:8px; flex-wrap:wrap; justify-content:center; }
   .moves button {
-    font-family:inherit; font-size:clamp(13px,3vw,15px); font-weight:600; color:#f5e7c8;
-    background:rgba(255,255,255,.07); border:1px solid rgba(245,231,200,.28);
+    font-family:inherit; font-size:clamp(13px,3vw,15px); font-weight:600; color:#ffffff;
+    background:rgba(35,75,155,.38); border:1px solid rgba(255,255,255,.35);
     padding:8px 16px; border-radius:999px; cursor:pointer; backdrop-filter:blur(6px);
     transition:background .2s, transform .15s;
   }
@@ -82,8 +94,8 @@
   }
   .askrow input::placeholder { color:#9b93ad; }
   .askrow button {
-    font-family:inherit; font-size:clamp(14px,3.2vw,16px); font-weight:700; color:#1c1420;
-    background:linear-gradient(135deg,#f0d9a0,#d9a95e); border:0; border-radius:999px;
+    font-family:inherit; font-size:clamp(14px,3.2vw,16px); font-weight:700; color:#ffffff;
+    background:linear-gradient(135deg,#3b6fc4,#234b9b); border:0; border-radius:999px;
     padding:11px 22px; cursor:pointer; transition:transform .15s, filter .2s;
   }
   .askrow button:active { transform:scale(.95); }
@@ -116,6 +128,8 @@
 </div>
 
 <div class="bubble" id="bubble"></div>
+<div id="bg"></div><div id="bgTint"></div>
+<div id="boxwrap"><img id="prodImg" alt=""><img id="boxImg" alt=""></div>
 
 <div class="controls">
   <div class="moves">
@@ -133,11 +147,17 @@
 <script>
 const poses = {};
 for (const k of ['rest','clap','like','point','walk1','walk2']) poses[k] = document.getElementById('p-'+k);
+const V = '?v=5';
+let boxArt = null, voiceClips = {}, kbProducts = [];
 async function loadArt() {
-  const [a, b] = await Promise.all([fetch('art1.json').then(r => r.json()), fetch('art2.json').then(r => r.json())]);
+  const [a, b] = await Promise.all([fetch('art1.json'+V).then(r => r.json()), fetch('art2.json'+V).then(r => r.json())]);
   const ART = Object.assign(a, b);
   for (const k in poses) poses[k].src = 'data:image/webp;base64,' + ART[k];
   document.getElementById('blink').src = 'data:image/webp;base64,' + ART.eye;
+  fetch('bg.json'+V).then(r => r.json()).then(j => { document.getElementById('bg').style.backgroundImage = 'url(data:image/webp;base64,' + j.bg + ')'; }).catch(()=>{});
+  fetch('box.json'+V).then(r => r.json()).then(j => { boxArt = j; document.getElementById('boxImg').src = 'data:image/webp;base64,' + j.closed; }).catch(()=>{});
+  for (const vf of ['voice1.json','voice2.json','voice3.json','voice4.json','voice5.json'])
+    fetch(vf+V).then(r => r.json()).then(j => { for (const k in j) voiceClips[k] = 'data:audio/mp3;base64,' + j[k]; }).catch(()=>{});
 }
 
 const walker = document.getElementById('walker');
@@ -212,6 +232,7 @@ async function enterStage() {
 async function gesture(name, holdMs) {
   if (busy || walking) return;
   busy = true;
+  playKey(name === 'clap' ? 'clap_ack' : name === 'like' ? 'like_ack' : 'point_ack');
   setPose(name);
   if (name === 'clap') {
     for (let i = 0; i < 3; i++) {
@@ -232,6 +253,7 @@ async function gesture(name, holdMs) {
 async function walkShow() {
   if (busy || walking) return;
   busy = true;
+  playKey('walk_ack');
   await walk(-30, 2600);          // to the left (faces left already)
   facingFlip = true;
   sway.style.transform = 'scaleX(-1)';
@@ -242,25 +264,58 @@ async function walkShow() {
   busy = false;
 }
 
-let voices = [];
-function loadVoices(){ try { voices = speechSynthesis.getVoices(); } catch(e){} }
-if ('speechSynthesis' in window) { loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
-function speak(t) {
-  try {
-    const u = new SpeechSynthesisUtterance(t);
-    const v = voices.find(v => v.lang && v.lang.toLowerCase().startsWith('ar'));
-    if (v) u.voice = v;
-    u.rate = 1; u.pitch = 1.05;
-    speechSynthesis.cancel();
-    speechSynthesis.speak(u);
-  } catch(e) {}
+const audio = new Audio();
+let audioUnlocked = false, welcomePlayed = false;
+function unlockAudio() {
+  if (!audioUnlocked) {
+    audioUnlocked = true;
+    audio.muted = true; audio.play().then(() => { audio.pause(); audio.muted = false; }).catch(() => { audio.muted = false; });
+  }
+  if (!welcomePlayed && voiceClips.welcome) { welcomePlayed = true; playKey('welcome'); }
 }
+window.addEventListener('pointerdown', unlockAudio);
+function playKey(k) {
+  if (!audioUnlocked || !voiceClips[k]) return;
+  try { audio.src = voiceClips[k]; audio.currentTime = 0; audio.play().catch(() => {}); } catch(e) {}
+}
+function speak() {} // dynamic answers are text-only (Algenib is pre-recorded)
 
+function findProduct(q) {
+  q = ' ' + q.toLowerCase() + ' ';
+  for (const p of kbProducts) if ((p.keywords || []).some(k => k && q.includes(k.toLowerCase()))) return p;
+  return null;
+}
+let boxBusy = false;
+async function presentProduct(p) {
+  if (!boxArt || boxBusy || !p.image) return;
+  boxBusy = true;
+  const boxImg = document.getElementById('boxImg'), prodImg = document.getElementById('prodImg');
+  boxImg.src = 'data:image/webp;base64,' + boxArt.open;
+  prodImg.src = 'data:image/webp;base64,' + p.image;
+  await sleep(150);
+  prodImg.classList.add('up');
+  playKey('box_intro');
+  await sleep(2200);
+  if (p.id && voiceClips[p.id]) playKey(p.id);
+  await sleep(7000);
+  prodImg.classList.remove('up');
+  await sleep(700);
+  boxImg.src = 'data:image/webp;base64,' + boxArt.closed;
+  boxBusy = false;
+}
 function showBubble(t) { bubble.textContent = t; bubble.classList.add('on'); }
 function hideBubble() { bubble.classList.remove('on'); }
 
 let KB = '';
-fetch('kb.json').then(r => r.ok ? r.json() : null).then(j => { if (j && j.text) KB = j.text; }).catch(() => {});
+fetch('kb.json'+V).then(r => r.ok ? r.json() : null).then(j => {
+  if (!j) return;
+  if (j.text) KB = j.text;
+  kbProducts = j.products || [];
+  for (const pf of ['kb-products-1.json','kb-products-2.json'])
+    fetch(pf+V).then(r => r.ok ? r.json() : {}).then(imgs => {
+      for (const p of kbProducts) if (imgs[p.id]) p.image = imgs[p.id];
+    }).catch(() => {});
+}).catch(() => {});
 function buildPrompt(q) {
   let p = 'أنت كلب مساعد أنيق وودود متخصص في منتجات إكسسوارات Vantec وبيرد على الأسئلة العامة كمان. جاوب بالعربية بشكل بسيط وواضح في سطرين على الأكثر، بمعلومة صحيحة ومفيدة. لو السؤال عن أشخاص بعينهم أو عن صاحب الصفحة، اعتذر بلباقة ووضّح إنك متخصص في المنتجات والأسئلة العامة بس.';
   if (KB) p += '\n\nمعلومات موثقة عن منتجات Vantec، اعتمد عليها لما السؤال عنها:\n' + KB + '\n\n';
@@ -274,8 +329,10 @@ async function ask() {
   if (!q || busy) return;
   busy = true; btn.disabled = true;
   inp.value = '';
-  showBubble('بفكّر... 🤔');
+  showBubble('بفكّر...');
+  playKey('thinking');
   setPose('point');
+  const prod = findProduct(q);
   let answer;
   try {
     const ctl = new AbortController();
@@ -289,8 +346,9 @@ async function ask() {
     answer = 'معلش، الاتصال وقف عندي دلوقتي. جرّب تاني بعد ثواني 🌹';
   }
   showBubble(answer);
+  playKey(answer.startsWith('معلش') ? 'fetch_error' : 'answer_ready');
   setPose(answer.startsWith('معلش') ? 'rest' : (Math.random() < .5 ? 'like' : 'clap'));
-  speak(answer);
+  if (prod && !answer.startsWith('معلش')) presentProduct(prod);
   await sleep(2600);
   setPose('rest');
   busy = false; btn.disabled = false;
