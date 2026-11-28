@@ -143,7 +143,7 @@
 const POSE_KEYS = ['rest','clap','like','point','hold'];
 const poses = {};
 for (const k of POSE_KEYS) poses[k] = document.getElementById('p-'+k);
-const V = '?v=15';
+const V = '?v=16';
 let boxArt = null, voiceClips = {}, kbProducts = [];
 let holdPlate = null; // data URL of the plain hold pose plate
 
@@ -184,7 +184,7 @@ async function productClipKey(p) { // returns the clip key to play, or null (nev
 const sway = document.getElementById('sway');
 const bubble = document.getElementById('bubble');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-let cur = null, busy = false;
+let cur = null, busy = false, askGen = 0, curProdId = null;
 
 function setPose(name) {
   if (cur === name) return;
@@ -264,6 +264,20 @@ window.addEventListener('pointerdown', unlockAudio);
 function playKey(k) {
   if (!audioUnlocked || !voiceClips[k]) return;
   try { audio.src = voiceClips[k]; audio.currentTime = 0; audio.play().catch(() => {}); } catch(e) {}
+}
+function waitClipEnd(gen) { // resolves when the playing clip ends, the question is superseded, or a hard cap hits
+  return new Promise(res => {
+    let done = false;
+    const finish = () => { if (done) return; done = true; audio.removeEventListener('ended', onEnd); clearInterval(iv); clearTimeout(cap); res(); };
+    const onEnd = () => finish();
+    audio.addEventListener('ended', onEnd);
+    const iv = setInterval(() => { if (gen !== askGen || audio.paused) finish(); }, 300);
+    const cap = setTimeout(finish, 20000);
+  });
+}
+function endAsk(gen) {
+  if (gen !== undefined && gen !== askGen) return; // a newer question owns the mic
+  busy = false; document.getElementById('b-ask').disabled = false; curProdId = null;
 }
 
 // ---------- gestures (by text request only) ----------
@@ -453,7 +467,7 @@ function flyFromTo(a, b, src, w0, w1, dur) { // arc flight of a product cutout f
 let boxBusy = false;
 let inHand = null; // product currently in his hand (stays until displaced)
 function basePose() { return inHand ? 'hold' : 'rest'; }
-async function presentProduct(p) {
+async function presentProduct(p, gen) {
   if (!boxArt || boxBusy || !p.image) return false;
   boxBusy = true;
   const boxImg = document.getElementById('boxImg');
@@ -481,7 +495,7 @@ async function presentProduct(p) {
   if (comp) { poses.hold.src = comp; setPose('hold'); }
   inHand = p;
   const ck = await productClipKey(p); if (ck) playKey(ck); // his intro clip for this product
-  await sleep(7000);
+  if (ck) await waitClipEnd(gen); else await sleep(4000); // he finishes his speech before the next product
   boxBusy = false;
   return true;
 }
@@ -522,15 +536,23 @@ async function ask() {
   const inp = document.getElementById('q');
   const btn = document.getElementById('b-ask');
   const q = inp.value.trim();
-  if (!q || busy) return;
+  if (!q) return;
+  if (busy) {
+    // he's mid-speech: only a question about a DIFFERENT product may cut him off
+    const np = findProducts(q);
+    if (!(np.length && np[0].id !== curProdId)) return;
+    askGen++; audio.pause(); endAsk();
+    for (let i = 0; i < 10 && boxBusy; i++) await sleep(200); // let the old animation release the box
+  }
   busy = true; btn.disabled = true;
+  const gen = ++askGen;
   inp.value = '';
   const s = STR[lang];
 
   const g = detectGesture(q);
   if (g) {                                // gesture request: react, no network
     await gesture(g);
-    busy = false; btn.disabled = false;
+    if (gen === askGen) endAsk();
     return;
   }
 
@@ -541,17 +563,24 @@ async function ask() {
   if (prods.length) {
     // product question (incl. short keywords like "gate" or "flange"): answered locally, never the network
     await sleep(900);
+    if (gen !== askGen) return;
     playKey(vk('box_intro'));
-    for (const prod of prods) { // up to 3 matches, presented in sequence: each flies to his hand as he talks about it
+    await waitClipEnd(gen); // he finishes the intro line first
+    for (const prod of prods) { // up to 3 matches, in sequence: each clip plays to the END before the next one starts
+      if (gen !== askGen) return;
+      curProdId = prod.id;
       const pAnswer = (lang === 'en' && p_intro_en(prod)) || prod.intro || prod.name;
       showBubble(pAnswer);
-      const ok = await presentProduct(prod);
-      if (!ok) { const ck = await productClipKey(prod); if (ck) playKey(ck); await sleep(3500); }
+      const ok = await presentProduct(prod, gen);
+      if (gen !== askGen) return;
+      if (!ok) { const ck = await productClipKey(prod); if (gen !== askGen) return; if (ck) { playKey(ck); await waitClipEnd(gen); } else await sleep(3500); }
     }
+    if (gen !== askGen) return;
     setPose(Math.random() < .5 ? 'like' : 'clap');
     await sleep(2600);
+    if (gen !== askGen) return;
     if (!inHand) setPose('rest');
-    busy = false; btn.disabled = false;
+    endAsk();
     document.getElementById('q').focus();
     return;
   }
@@ -568,13 +597,15 @@ async function ask() {
   } catch(e) {
     answer = s.err;
   }
+  if (gen !== askGen) return;
   const isErr = answer.startsWith(s.errMark) || answer.startsWith(STR.ar.errMark);
   showBubble(answer);
   playKey(isErr ? vk('fetch_error') : vk('answer_ready'));
   setPose(isErr ? basePose() : (Math.random() < .5 ? 'like' : 'clap'));
   await sleep(2600);
+  if (gen !== askGen) return;
   if (!inHand) setPose('rest');
-  busy = false; btn.disabled = false;
+  endAsk();
   document.getElementById('q').focus();
 }
 function p_intro_en(p) { return p.intro_en; }
