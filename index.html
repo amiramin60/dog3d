@@ -143,7 +143,7 @@
 const POSE_KEYS = ['rest','clap','like','point','hold'];
 const poses = {};
 for (const k of POSE_KEYS) poses[k] = document.getElementById('p-'+k);
-const V = '?v=16';
+const V = '?v=17';
 let boxArt = null, voiceClips = {}, kbProducts = [];
 let holdPlate = null; // data URL of the plain hold pose plate
 
@@ -271,7 +271,13 @@ function waitClipEnd(gen) { // resolves when the playing clip ends, the question
     const finish = () => { if (done) return; done = true; audio.removeEventListener('ended', onEnd); clearInterval(iv); clearTimeout(cap); res(); };
     const onEnd = () => finish();
     audio.addEventListener('ended', onEnd);
-    const iv = setInterval(() => { if (gen !== askGen || audio.paused) finish(); }, 300);
+    let started = false, waited = 0;
+    const iv = setInterval(() => {
+      if (gen !== askGen) return finish();
+      if (!audio.paused) started = true;
+      else if (started) finish();                 // paused after starting = cut off
+      else if ((waited += 300) > 1800) finish();  // never started: don't stall the sequence
+    }, 300);
     const cap = setTimeout(finish, 20000);
   });
 }
