@@ -132,11 +132,13 @@
 
 <script>
 const poses = {};
-for (const k of ['rest','clap','like','point','walk1','walk2']) {
-  document.getElementById('p-'+k).src = k + '.webp';
-  poses[k] = document.getElementById('p-'+k);
+for (const k of ['rest','clap','like','point','walk1','walk2']) poses[k] = document.getElementById('p-'+k);
+async function loadArt() {
+  const [a, b] = await Promise.all([fetch('art1.json').then(r => r.json()), fetch('art2.json').then(r => r.json())]);
+  const ART = Object.assign(a, b);
+  for (const k in poses) poses[k].src = 'data:image/webp;base64,' + ART[k];
+  document.getElementById('blink').src = 'data:image/webp;base64,' + ART.eye;
 }
-document.getElementById('blink').src = 'eye.webp';
 
 const walker = document.getElementById('walker');
 const sway = document.getElementById('sway');
@@ -295,7 +297,7 @@ document.getElementById('b-clap').onclick = () => gesture('clap');
 document.getElementById('b-like').onclick = () => gesture('like', 2000);
 document.getElementById('b-point').onclick = () => gesture('point', 1800);
 
-enterStage();
+loadArt().then(enterStage);
 </script>
 </body>
 </html>
