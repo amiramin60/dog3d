@@ -143,7 +143,7 @@
 const POSE_KEYS = ['rest','clap','like','point','hold'];
 const poses = {};
 for (const k of POSE_KEYS) poses[k] = document.getElementById('p-'+k);
-const V = '?v=18';
+const V = '?v=19';
 let boxArt = null, voiceClips = {}, kbProducts = [];
 let holdPlate = null; // data URL of the plain hold pose plate
 
@@ -391,7 +391,10 @@ function findProducts(q, max = 3) {
     }
   }
   const order = scores.map((s, i) => [s, i]).filter(x => x[0] >= 2).sort((a, b) => b[0] - a[0]);
-  return order.slice(0, max).map(x => kbProducts[x[1]]);
+  // generic type/function words ("gate", "flange", "check valve"): talk about EVERY match.
+  // specific queries (a model code or size with digits: VAG402B, VA1120, DN40): keep the top matches only.
+  const specific = raw.some(t => /[a-z]/i.test(t) && /\d/.test(t));
+  return (specific ? order.slice(0, max) : order).map(x => kbProducts[x[1]]);
 }
 // MATCHER-END
 
