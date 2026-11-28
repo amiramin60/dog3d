@@ -129,7 +129,7 @@
 const POSE_KEYS = ['rest','clap','like','point','hold'];
 const poses = {};
 for (const k of POSE_KEYS) poses[k] = document.getElementById('p-'+k);
-const V = '?v=8';
+const V = '?v=9';
 let boxArt = null, voiceClips = {}, kbProducts = [];
 let holdPlate = null; // data URL of the plain hold pose plate
 
@@ -313,6 +313,16 @@ fetch('kb.json'+V).then(r => r.ok ? r.json() : null).then(j => {
   fetch('kb-products-1.json'+V).then(r => r.ok ? r.json() : {}).then(imgs => {
     for (const p of kbProducts) if (imgs[p.id]) p.image = imgs[p.id];
   }).catch(() => {});
+}).catch(() => {});
+fetch('kb-ext.json'+V).then(r => r.ok ? r.json() : null).then(j => {
+  if (!j) return;
+  if (j.text) KB += '\n\n' + j.text;
+  const ext = j.products || [];
+  kbProducts = kbProducts.concat(ext);
+  for (const pf of ['kb-ext-img-1.json','kb-ext-img-2.json'])
+    fetch(pf+V).then(r => r.ok ? r.json() : {}).then(imgs => {
+      for (const p of ext) if (imgs[p.id]) p.image = imgs[p.id];
+    }).catch(() => {});
 }).catch(() => {});
 function buildPrompt(q) {
   if (lang === 'en') {
