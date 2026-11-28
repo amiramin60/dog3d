@@ -206,8 +206,10 @@ let t0 = performance.now();
 let lang = localStorage.getItem('dog3d-lang') || 'en'; // English is the default; Arabic via the toggle
 const STR = {
   ar: { placeholder: 'اسألني...', ask: 'اسأل', thinking: 'بفكّر...', toggle: 'EN',
+        welcome: 'أهلا بك! أنا مساعدك المهندس. اسألني عن منتجات فانتك أو أي سؤال عام.',
         err: 'معلش، الاتصال وقف عندي دلوقتي. جرّب تاني بعد ثواني 🌹', errMark: 'معلش' },
   en: { placeholder: 'ask me...', ask: 'Ask', thinking: 'thinking...', toggle: 'عربي',
+        welcome: 'Hello! Welcome to Vantec. Ask me about any of our products.',
         err: 'Sorry, my connection dropped. Try again in a moment.', errMark: 'Sorry' }
 };
 function applyLang() {
@@ -236,8 +238,28 @@ function unlockAudio() {
     audioUnlocked = true;
     audio.muted = true; audio.play().then(() => { audio.pause(); audio.muted = false; }).catch(() => { audio.muted = false; });
   }
-  if (!welcomePlayed && voiceClips[vk('welcome')]) { welcomePlayed = true; playKey(vk('welcome')); }
+  if (!welcomePlayed && voiceClips[vk('welcome')]) {
+    welcomePlayed = true;
+    showBubble(STR[lang].welcome);
+    playKey(vk('welcome'));
+    setTimeout(hideBubble, 9000);
+  }
 }
+function tryAutoWelcome() {
+  if (welcomePlayed || audioUnlocked) return;
+  const k = vk('welcome');
+  if (!voiceClips[k]) { setTimeout(tryAutoWelcome, 500); return; }
+  try {
+    audio.src = voiceClips[k]; audio.currentTime = 0;
+    const p = audio.play();
+    if (p && p.then) p.then(() => {
+      audioUnlocked = true; welcomePlayed = true;
+      showBubble(STR[lang].welcome);
+      setTimeout(hideBubble, 9000);
+    }).catch(() => { audio.currentTime = 0; });
+  } catch(e) {}
+}
+window.addEventListener('load', () => { tryAutoWelcome(); setTimeout(tryAutoWelcome, 1500); });
 window.addEventListener('pointerdown', unlockAudio);
 function playKey(k) {
   if (!audioUnlocked || !voiceClips[k]) return;
