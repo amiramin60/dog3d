@@ -60,12 +60,16 @@
   #boxwrap { position:fixed; z-index:4; left:calc(50% + 9vmin); bottom:9%;
     width:min(24vw, 20vh, 170px); aspect-ratio:1; pointer-events:none; }
   #boxImg { width:100%; height:100%; object-fit:contain; filter:drop-shadow(0 10px 14px rgba(0,0,0,.4)); }
-  #prodImg { position:absolute; left:50%; bottom:55%; width:88%; transform:translate(-50%, 40%) scale(.4);
+  #prodImg { position:absolute; left:50%; bottom:55%; width:72%; transform:translate(-50%, 40%) scale(.4);
     opacity:0; transition:transform .7s cubic-bezier(.2,1.4,.4,1), opacity .4s;
-    background:#fdf6ea; border-radius:14px; padding:8px; box-sizing:border-box;
-    box-shadow:0 8px 18px rgba(0,0,0,.4); }
+    filter:drop-shadow(0 8px 14px rgba(0,0,0,.45)); }
   #prodImg.up { transform:translate(-50%, -70%) scale(1) rotateY(360deg); opacity:1;
     transition:transform .9s cubic-bezier(.2,1.3,.4,1), opacity .35s; }
+  #shelves { position:fixed; inset:0; z-index:1; pointer-events:none; }
+  .shelfimg { position:absolute; width:2.5vw; min-width:22px; object-fit:contain;
+    filter:drop-shadow(0 2px 2px rgba(0,0,0,.4)); transition:opacity .4s; opacity:.95; }
+  #flyImg { position:fixed; z-index:6; object-fit:contain; pointer-events:none;
+    opacity:0; filter:drop-shadow(0 6px 10px rgba(0,0,0,.45)); }
   #langBtn {
     position:fixed; top:12px; inset-inline-start:12px; z-index:8;
     font-family:inherit; font-size:14px; font-weight:700; color:#ffffff;
@@ -115,6 +119,8 @@
 
 <div class="bubble" id="bubble"></div>
 <div id="bg"></div><div id="bgTint"></div>
+<div id="shelves"></div>
+<img id="flyImg" alt="">
 <div id="boxwrap"><img id="prodImg" alt=""><img id="boxImg" alt=""></div>
 <button id="langBtn">EN</button>
 
@@ -129,7 +135,7 @@
 const POSE_KEYS = ['rest','clap','like','point','hold'];
 const poses = {};
 for (const k of POSE_KEYS) poses[k] = document.getElementById('p-'+k);
-const V = '?v=9';
+const V = '?v=10';
 let boxArt = null, voiceClips = {}, kbProducts = [];
 let holdPlate = null; // data URL of the plain hold pose plate
 
@@ -144,6 +150,27 @@ async function loadArt() {
   fetch('box.json'+V).then(r => r.json()).then(j => { boxArt = j; document.getElementById('boxImg').src = 'data:image/webp;base64,' + j.closed; }).catch(()=>{});
   for (const vf of ['voice1.json','voice2.json','voice3.json','voice4.json','voice5.json','voice_en.json','voice_en1.json','voice_en2.json','voice_en3.json','voice_en4.json'])
     fetch(vf+V).then(r => r.ok ? r.json() : {}).then(j => { for (const k in j) voiceClips[k] = 'data:audio/mp3;base64,' + j[k]; }).catch(()=>{});
+}
+// extended-product voice packs load on demand (pack number per product)
+const loadedVoicePacks = {};
+async function loadVoicePack(n, en) {
+  const tag = (en ? 'en' : 'ar') + n;
+  if (loadedVoicePacks[tag]) return;
+  loadedVoicePacks[tag] = true;
+  try {
+    const r = await fetch('kb-ext-voice' + (en ? '-en' : '') + '-' + n + '.json' + V);
+    if (!r.ok) return;
+    const j = await r.json();
+    for (const k in j) voiceClips[(en ? 'en_' : '') + k] = 'data:audio/mp3;base64,' + j[k];
+  } catch(e) {}
+}
+async function productClipKey(p) { // returns the clip key to play, or null (never Arabic in EN mode)
+  const en = lang === 'en';
+  const k = en ? 'en_' + p.id : p.id;
+  if (voiceClips[k]) return k;
+  const pack = en ? p.vp_en : p.vp;
+  if (pack) await loadVoicePack(pack, en);
+  return voiceClips[k] ? k : null;
 }
 
 const sway = document.getElementById('sway');
@@ -233,7 +260,7 @@ async function gesture(name) {
   } else {
     await sleep(2000);
   }
-  setPose('rest');
+  setPose(basePose());
 }
 
 // ---------- products ----------
@@ -245,7 +272,7 @@ function findProduct(q) {
 function loadImg(src) {
   return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
 }
-// composite: product card in the dog's open palm on the hold plate
+// composite: cutout product resting in the dog's open palm on the hold plate
 const PALM = { x: 442, y: 288, w: 104 }; // tuned on the 700px hold plate
 async function buildHoldComposite(p) {
   if (!holdPlate) return null;
@@ -257,49 +284,98 @@ async function buildHoldComposite(p) {
     const ctx = c.getContext('2d');
     ctx.drawImage(base, 0, 0);
     const sc = c.width / 700;
-    const cw = PALM.w * sc, pad = 10 * sc;
-    const ph = cw * (prod.naturalHeight / prod.naturalWidth);
-    const cx = PALM.x * sc - cw / 2, cy = PALM.y * sc - (ph + pad * 2); // card bottom overlaps the palm
-    const r = 14 * sc;
+    let w2 = PALM.w * sc;
+    let h2 = w2 * (prod.naturalHeight / prod.naturalWidth);
+    const maxH = 150 * sc;
+    if (h2 > maxH) { w2 *= maxH / h2; h2 = maxH; }
+    const cx = PALM.x * sc - w2 / 2, cy = PALM.y * sc - h2 + 6 * sc; // bottom edge rests in the palm
     ctx.save();
-    ctx.shadowColor = 'rgba(0,0,0,.35)'; ctx.shadowBlur = 10 * sc; ctx.shadowOffsetY = 4 * sc;
-    ctx.fillStyle = '#fdf6ea';
-    ctx.beginPath();
-    ctx.roundRect(cx, cy, cw, ph + pad * 2, r);
-    ctx.fill();
-    ctx.restore();
-    ctx.save();
-    ctx.beginPath(); ctx.roundRect(cx, cy, cw, ph + pad * 2, r); ctx.clip();
-    ctx.drawImage(prod, cx + pad, cy + pad, cw - pad * 2, ph);
+    ctx.shadowColor = 'rgba(0,0,0,.4)'; ctx.shadowBlur = 6 * sc; ctx.shadowOffsetY = 3 * sc;
+    ctx.drawImage(prod, cx, cy, w2, h2);
     ctx.restore();
     return c.toDataURL('image/webp', .85);
   } catch(e) { return null; }
 }
+
+// ---------- warehouse shelves: every product lives on a shelf ----------
+const shelfImgs = {};
+function shelfPos(i) { // i = product order index
+  const side = i % 2, idx = (i - side) / 2;  // alternate left/right racks
+  const cols = 5, rows = 11;
+  const row = idx % rows, col = ((idx / rows) | 0) % cols;
+  const x = side === 0 ? 1.5 + col * 2.7 : 98.5 - 2.5 - col * 2.7; // vw, right rack grows inward
+  const y = 15 + row * 5.4; // vh
+  return { x, y };
+}
+function shelfAdd(p, i) {
+  if (!p.image || shelfImgs[p.id]) return;
+  const el = document.createElement('img');
+  el.className = 'shelfimg';
+  el.src = p.image.startsWith('data:') ? p.image : 'data:image/webp;base64,' + p.image;
+  const pos = shelfPos(i);
+  el.style.left = pos.x + 'vw';
+  el.style.top = pos.y + 'vh';
+  document.getElementById('shelves').appendChild(el);
+  shelfImgs[p.id] = el;
+}
+function palmPoint() {
+  const dbr = document.getElementById('dogbox').getBoundingClientRect();
+  return { x: dbr.left + dbr.width * (442 / 700), y: dbr.top + dbr.height * (288 / 700) };
+}
+function boxPoint() {
+  const r = document.getElementById('boxwrap').getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height * 0.45 };
+}
+function flyFromTo(a, b, src, w0, w1, dur) { // arc flight of a product cutout from a to b
+  const fly = document.getElementById('flyImg');
+  fly.src = src.startsWith('data:') ? src : 'data:image/webp;base64,' + src;
+  fly.style.width = w0 + 'px';
+  fly.style.left = (a.x - w0 / 2) + 'px';
+  fly.style.top = (a.y - w0 / 2) + 'px';
+  fly.style.opacity = 1;
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const peak = Math.min(a.y, b.y) - window.innerHeight * 0.14;
+  const sc = w1 / w0;
+  const anim = fly.animate([
+    { transform: 'translate(0px, 0px) rotate(0deg) scale(1)', offset: 0 },
+    { transform: `translate(${dx * .5}px, ${peak - a.y}px) rotate(${(dx < 0 ? -1 : 1) * 140}deg) scale(${(1 + sc) / 2})`, offset: .5 },
+    { transform: `translate(${dx}px, ${dy}px) rotate(${(dx < 0 ? -1 : 1) * 260}deg) scale(${sc})`, offset: 1 }
+  ], { duration: dur, easing: 'cubic-bezier(.3,.55,.45,1)', fill: 'forwards' });
+  return anim.finished.catch(() => {}).then(() => { fly.style.opacity = 0; });
+}
+
 let boxBusy = false;
+let inHand = null; // product currently in his hand (stays until displaced)
+function basePose() { return inHand ? 'hold' : 'rest'; }
 async function presentProduct(p) {
   if (!boxArt || boxBusy || !p.image) return;
   boxBusy = true;
-  const boxImg = document.getElementById('boxImg'), prodImg = document.getElementById('prodImg');
-  boxImg.src = 'data:image/webp;base64,' + boxArt.open;
-  prodImg.style.opacity = '';
-  prodImg.src = p.image.startsWith('data:') ? p.image : 'data:image/webp;base64,' + p.image;
-  await sleep(150);
-  prodImg.classList.add('up');          // rises out of the box
-  await sleep(1300);
-  const comp = await buildHoldComposite(p);
-  if (comp) {                            // into his hand
-    poses.hold.src = comp;
-    setPose('hold');
-    prodImg.classList.remove('up');
-    prodImg.style.opacity = 0;
+  const boxImg = document.getElementById('boxImg');
+  const src = p.image.startsWith('data:') ? p.image : 'data:image/webp;base64,' + p.image;
+  const compP = buildHoldComposite(p);
+  const dbr = document.getElementById('dogbox').getBoundingClientRect();
+  const palm = palmPoint();
+  const pw = Math.min(dbr.width * 0.15, 104);
+  // 1. whatever he is holding goes into the box first
+  if (inHand) {
+    const old = inHand.image.startsWith('data:') ? inHand.image : 'data:image/webp;base64,' + inHand.image;
+    boxImg.src = 'data:image/webp;base64,' + boxArt.open;
+    setPose('rest');
+    await flyFromTo(palm, boxPoint(), old, pw, pw * 0.55, 650);
+    boxImg.src = 'data:image/webp;base64,' + boxArt.closed;
+    inHand = null;
+    await sleep(120);
   }
-  if (p.id) playKey(vk(p.id));           // his intro clip for this product
+  // 2. the asked product leaves its shelf and lands in his hand
+  const shelfEl = shelfImgs[p.id];
+  const from = shelfEl ? (r => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 }))(shelfEl.getBoundingClientRect()) : boxPoint();
+  if (shelfEl) shelfEl.style.opacity = 0;
+  await flyFromTo(from, palm, src, shelfEl ? shelfEl.getBoundingClientRect().width : 60, pw, 850);
+  const comp = await compP;
+  if (comp) { poses.hold.src = comp; setPose('hold'); }
+  inHand = p;
+  const ck = await productClipKey(p); if (ck) playKey(ck); // his intro clip for this product
   await sleep(7000);
-  setPose('rest');
-  await sleep(300);
-  prodImg.classList.remove('up');
-  prodImg.style.opacity = 0;
-  boxImg.src = 'data:image/webp;base64,' + boxArt.closed;
   boxBusy = false;
 }
 function showBubble(t) { bubble.textContent = t; bubble.classList.add('on'); }
@@ -311,7 +387,7 @@ fetch('kb.json'+V).then(r => r.ok ? r.json() : null).then(j => {
   if (j.text) KB = j.text;
   kbProducts = j.products || [];
   fetch('kb-products-1.json'+V).then(r => r.ok ? r.json() : {}).then(imgs => {
-    for (const p of kbProducts) if (imgs[p.id]) p.image = imgs[p.id];
+    kbProducts.forEach((p, i) => { if (imgs[p.id]) { p.image = imgs[p.id]; shelfAdd(p, i); } });
   }).catch(() => {});
 }).catch(() => {});
 fetch('kb-ext.json'+V).then(r => r.ok ? r.json() : null).then(j => {
@@ -319,9 +395,9 @@ fetch('kb-ext.json'+V).then(r => r.ok ? r.json() : null).then(j => {
   if (j.text) KB += '\n\n' + j.text;
   const ext = j.products || [];
   kbProducts = kbProducts.concat(ext);
-  for (const pf of ['kb-ext-img-1.json','kb-ext-img-2.json'])
+  for (const pf of ['kb-ext-img-1.json','kb-ext-img-2.json','kb-ext-img-3.json'])
     fetch(pf+V).then(r => r.ok ? r.json() : {}).then(imgs => {
-      for (const p of ext) if (imgs[p.id]) p.image = imgs[p.id];
+      kbProducts.forEach((p, i) => { if (imgs[p.id] && !p.image) { p.image = imgs[p.id]; shelfAdd(p, i); } });
     }).catch(() => {});
 }).catch(() => {});
 function buildPrompt(q) {
@@ -376,10 +452,10 @@ async function ask() {
   const isErr = answer.startsWith(s.errMark) || answer.startsWith(STR.ar.errMark);
   showBubble(answer);
   playKey(isErr ? vk('fetch_error') : (prod ? vk('box_intro') : vk('answer_ready')));
-  setPose(isErr ? 'rest' : (Math.random() < .5 ? 'like' : 'clap'));
+  setPose(isErr ? basePose() : (Math.random() < .5 ? 'like' : 'clap'));
   if (prod && !isErr) presentProduct(prod);
   await sleep(2600);
-  setPose('rest');
+  if (!inHand) setPose('rest');
   busy = false; btn.disabled = false;
   document.getElementById('q').focus();
 }
