@@ -143,7 +143,7 @@
 const POSE_KEYS = ['rest','clap','like','point','hold'];
 const poses = {};
 for (const k of POSE_KEYS) poses[k] = document.getElementById('p-'+k);
-const V = '?v=17';
+const V = '?v=18';
 let boxArt = null, voiceClips = {}, kbProducts = [];
 let holdPlate = null; // data URL of the plain hold pose plate
 
@@ -283,7 +283,7 @@ function waitClipEnd(gen) { // resolves when the playing clip ends, the question
 }
 function endAsk(gen) {
   if (gen !== undefined && gen !== askGen) return; // a newer question owns the mic
-  busy = false; document.getElementById('b-ask').disabled = false; curProdId = null;
+  busy = false; curProdId = null;
 }
 
 // ---------- gestures (by text request only) ----------
@@ -550,7 +550,7 @@ async function ask() {
     askGen++; audio.pause(); endAsk();
     for (let i = 0; i < 10 && boxBusy; i++) await sleep(200); // let the old animation release the box
   }
-  busy = true; btn.disabled = true;
+  busy = true; // button stays enabled so a different product question can cut in
   const gen = ++askGen;
   inp.value = '';
   const s = STR[lang];
