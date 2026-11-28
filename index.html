@@ -29,7 +29,7 @@
     background:linear-gradient(180deg, rgba(255,255,255,.045), rgba(0,0,0,.28));
     border-top:1px solid rgba(255,255,255,.06);
   }
-  .walker { position:relative; transform:translateX(60vw); will-change:transform; }
+  .walker { position:relative; transform:translateX(80vw); will-change:transform; }
   .sway { transform-style:preserve-3d; will-change:transform; }
   .dogbox { position:relative; width:min(74vw, 58vh, 480px); aspect-ratio:1; transform-style:preserve-3d; }
   .dogbox img.pose {
@@ -141,6 +141,7 @@ async function loadArt() {
 }
 
 const walker = document.getElementById('walker');
+walker._x = 80;
 const sway = document.getElementById('sway');
 const bubble = document.getElementById('bubble');
 const blinkEl = document.getElementById('blink');
@@ -168,7 +169,7 @@ let t0 = performance.now();
 // blinking (rest pose only)
 (function blinkLoop() {
   setTimeout(() => {
-    if (cur === 'rest' && !walking) {
+    if (false && cur === 'rest' && !walking) {
       blinkEl.style.opacity = 1;
       setTimeout(() => blinkEl.style.opacity = 0, 130);
     }
@@ -198,7 +199,7 @@ async function walk(dxVw, durMs) {
 
 async function enterStage() {
   setPose('walk1');
-  await walk(-60, 3800);   // from off-screen right to center (facing left)
+  await walk(-80, 4200);   // from off-screen right to center (facing left)
   setPose('rest');
   sway.style.transition = 'transform .3s';
   sway.style.transform = 'rotateX(7deg)'; // little bow
