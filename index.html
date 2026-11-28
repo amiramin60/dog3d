@@ -46,7 +46,7 @@
     border-radius:50%; pointer-events:none;
   }
   .bubble {
-    position:fixed; top:14%; inset-inline-end:calc(50% + min(6vw, 40px)); max-width:min(44vw, 330px);
+    position:fixed; top:var(--mr-bottom, 14%); inset-inline-end:calc(50% + min(6vw, 40px)); max-width:min(44vw, 330px);
     background:#fbf7ee; color:#23222b; padding:12px 16px; border-radius:16px 16px 4px 16px;
     font-size:clamp(13px,3vw,16px); line-height:1.75; box-shadow:0 10px 30px rgba(0,0,0,.45);
     opacity:0; transform:translateY(8px); transition:opacity .25s, transform .25s; z-index:6;
@@ -156,7 +156,7 @@
 const POSE_KEYS = ['rest','clap','like','point','hold'];
 const poses = {};
 for (const k of POSE_KEYS) poses[k] = document.getElementById('p-'+k);
-const V = '?v=20';
+const V = '?v=21';
 let boxArt = null, voiceClips = {}, kbProducts = [];
 let holdPlate = null; // data URL of the plain hold pose plate
 
@@ -301,7 +301,7 @@ function endAsk(gen) {
 
 // ---------- matched-products chooser (only when a query hits several similar products) ----------
 const matchRow = document.getElementById('matchRow');
-function hideMatchRow() { matchRow.classList.remove('on'); matchRow.innerHTML = ''; }
+function hideMatchRow() { matchRow.classList.remove('on'); matchRow.innerHTML = ''; document.documentElement.style.removeProperty('--mr-bottom'); }
 function showMatchRow(prods) {
   matchRow.innerHTML = '';
   for (const p of prods) {
@@ -318,6 +318,9 @@ function showMatchRow(prods) {
     matchRow.appendChild(chip);
   }
   matchRow.classList.toggle('on', matchRow.children.length > 0);
+  if (matchRow.classList.contains('on')) // keep his speech bubble clear of the chooser rows
+    document.documentElement.style.setProperty('--mr-bottom', (54 + matchRow.offsetHeight + 10) + 'px');
+  else document.documentElement.style.removeProperty('--mr-bottom');
 }
 function markRowCurrent(id) {
   for (const c of matchRow.children) c.classList.toggle('cur', c.dataset.pid === id);
