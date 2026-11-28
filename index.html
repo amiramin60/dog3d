@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ar" dir="rtl">
+<html lang="en" dir="ltr">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -135,7 +135,7 @@
 const POSE_KEYS = ['rest','clap','like','point','hold'];
 const poses = {};
 for (const k of POSE_KEYS) poses[k] = document.getElementById('p-'+k);
-const V = '?v=10';
+const V = '?v=11';
 let boxArt = null, voiceClips = {}, kbProducts = [];
 let holdPlate = null; // data URL of the plain hold pose plate
 
@@ -195,7 +195,7 @@ let t0 = performance.now();
 })(t0);
 
 // ---------- language ----------
-let lang = localStorage.getItem('dog3d-lang') || 'ar';
+let lang = localStorage.getItem('dog3d-lang') || 'en'; // English is the default; Arabic via the toggle
 const STR = {
   ar: { placeholder: 'اسألني...', ask: 'اسأل', thinking: 'بفكّر...', toggle: 'EN',
         err: 'معلش، الاتصال وقف عندي دلوقتي. جرّب تاني بعد ثواني 🌹', errMark: 'معلش' },
@@ -264,10 +264,32 @@ async function gesture(name) {
 }
 
 // ---------- products ----------
-function findProduct(q) {
-  q = ' ' + q.toLowerCase() + ' ';
-  for (const p of kbProducts) if ((p.keywords || []).some(k => k && q.includes(k.toLowerCase()))) return p;
-  return null;
+// local product matching: exact keyword hit, else word-token scoring over name/keywords/intros. No network.
+const QSTOP = new Set(['the','a','an','of','for','and','or','in','on','to','me','about','what','is','are','do','does','you','have','i','want','need','please','tell','show','any','valve','valves','vantec','product','products','price','buy','من','عن','في','على','الى','إلى','عندك','عندكم','ايه','إيه','محتاج','عايز','عاوز','ممكن','لو','سمحت','هل','موجود','منتج','منتجات','محبس','صمام','بتوع','بتاع']);
+function findProducts(q, max = 3) {
+  const padded = ' ' + q.toLowerCase() + ' ';
+  const exact = kbProducts.filter(p => (p.keywords || []).some(k => k && k.length > 2 && padded.includes(k.toLowerCase())));
+  if (exact.length) return exact.slice(0, max);
+  const toks = q.toLowerCase().replace(/[.,!?;:'"()\[\]{}،؟\/\-_]+/g, ' ').split(/\s+/).filter(t => t.length >= 3 && !QSTOP.has(t));
+  // common Arabic type-words also search their English equivalent (names/intros are bilingual)
+  const QALIAS = { 'فلنجة':'flange', 'فلانشة':'flange', 'فلنجات':'flange', 'بوابة':'gate', 'سكينة':'gate', 'وصلة':'coupling', 'وصلات':'coupling', 'عوامة':'float', 'رجوع':'check' };
+  for (const t of toks.slice()) if (QALIAS[t]) toks.push(QALIAS[t]);
+  if (!toks.length) return [];
+  const scored = [];
+  for (const p of kbProducts) {
+    const nameHay = ((p.name || '') + ' ' + (p.keywords || []).join(' ')).toLowerCase();
+    const introHay = ((p.intro || '') + ' ' + (p.intro_en || '')).toLowerCase();
+    let sc = 0;
+    for (const t of toks) {
+      if (nameHay.includes(t)) sc += 2;
+      else if (introHay.includes(t)) sc += 1;
+    }
+    if (sc > 0) scored.push([sc, p]);
+  }
+  if (!scored.length) return [];
+  scored.sort((a, b) => b[0] - a[0]);
+  const best = scored[0][0];
+  return scored.filter(s => s[0] === best).slice(0, max).map(s => s[1]);
 }
 function loadImg(src) {
   return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
@@ -348,7 +370,7 @@ let boxBusy = false;
 let inHand = null; // product currently in his hand (stays until displaced)
 function basePose() { return inHand ? 'hold' : 'rest'; }
 async function presentProduct(p) {
-  if (!boxArt || boxBusy || !p.image) return;
+  if (!boxArt || boxBusy || !p.image) return false;
   boxBusy = true;
   const boxImg = document.getElementById('boxImg');
   const src = p.image.startsWith('data:') ? p.image : 'data:image/webp;base64,' + p.image;
@@ -377,6 +399,7 @@ async function presentProduct(p) {
   const ck = await productClipKey(p); if (ck) playKey(ck); // his intro clip for this product
   await sleep(7000);
   boxBusy = false;
+  return true;
 }
 function showBubble(t) { bubble.textContent = t; bubble.classList.add('on'); }
 function hideBubble() { bubble.classList.remove('on'); }
@@ -430,30 +453,41 @@ async function ask() {
   showBubble(s.thinking);
   playKey(vk('thinking'));
   setPose('point');
-  const prod = findProduct(q);
-  let answer;
-  if (prod) {
-    // product question: answer locally from the KB, no network needed
+  const prods = findProducts(q);
+  if (prods.length) {
+    // product question (incl. short keywords like "gate" or "flange"): answered locally, never the network
     await sleep(900);
-    answer = (lang === 'en' && p_intro_en(prod)) || prod.intro || prod.name;
-  } else {
-    try {
-      const ctl = new AbortController();
-      const to = setTimeout(() => ctl.abort(), 25000);
-      const r = await fetch('https://text.pollinations.ai/' + encodeURIComponent(buildPrompt(q)), { signal: ctl.signal });
-      clearTimeout(to);
-      if (!r.ok) throw 0;
-      answer = (await r.text()).trim();
-      if (!answer) throw 0;
-    } catch(e) {
-      answer = s.err;
+    playKey(vk('box_intro'));
+    for (const prod of prods) { // up to 3 matches, presented in sequence: each flies to his hand as he talks about it
+      const pAnswer = (lang === 'en' && p_intro_en(prod)) || prod.intro || prod.name;
+      showBubble(pAnswer);
+      const ok = await presentProduct(prod);
+      if (!ok) { const ck = await productClipKey(prod); if (ck) playKey(ck); await sleep(3500); }
     }
+    setPose(Math.random() < .5 ? 'like' : 'clap');
+    await sleep(2600);
+    if (!inHand) setPose('rest');
+    busy = false; btn.disabled = false;
+    document.getElementById('q').focus();
+    return;
+  }
+  // general (non-product) question: network Q&A with graceful fallback
+  let answer;
+  try {
+    const ctl = new AbortController();
+    const to = setTimeout(() => ctl.abort(), 25000);
+    const r = await fetch('https://text.pollinations.ai/' + encodeURIComponent(buildPrompt(q)), { signal: ctl.signal });
+    clearTimeout(to);
+    if (!r.ok) throw 0;
+    answer = (await r.text()).trim();
+    if (!answer) throw 0;
+  } catch(e) {
+    answer = s.err;
   }
   const isErr = answer.startsWith(s.errMark) || answer.startsWith(STR.ar.errMark);
   showBubble(answer);
-  playKey(isErr ? vk('fetch_error') : (prod ? vk('box_intro') : vk('answer_ready')));
+  playKey(isErr ? vk('fetch_error') : vk('answer_ready'));
   setPose(isErr ? basePose() : (Math.random() < .5 ? 'like' : 'clap'));
-  if (prod && !isErr) presentProduct(prod);
   await sleep(2600);
   if (!inHand) setPose('rest');
   busy = false; btn.disabled = false;
