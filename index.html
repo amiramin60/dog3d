@@ -148,7 +148,7 @@
 <script>
 const poses = {};
 for (const k of ['rest','clap','like','point','walk1','walk2']) poses[k] = document.getElementById('p-'+k);
-const V = '?v=6';
+const V = '?v=7';
 let boxArt = null, voiceClips = {}, kbProducts = [];
 async function loadArt() {
   const [a, b] = await Promise.all([fetch('art1.json'+V).then(r => r.json()), fetch('art2.json'+V).then(r => r.json())]);
@@ -295,8 +295,7 @@ async function presentProduct(p) {
   prodImg.src = p.image.startsWith('data:') ? p.image : 'data:image/webp;base64,' + p.image;
   await sleep(150);
   prodImg.classList.add('up');
-  playKey('box_intro');
-  await sleep(2200);
+  await sleep(1600);
   if (p.id && voiceClips[p.id]) playKey(p.id);
   await sleep(7000);
   prodImg.classList.remove('up');
@@ -335,19 +334,25 @@ async function ask() {
   setPose('point');
   const prod = findProduct(q);
   let answer;
-  try {
-    const ctl = new AbortController();
-    const to = setTimeout(() => ctl.abort(), 25000);
-    const r = await fetch('https://text.pollinations.ai/' + encodeURIComponent(buildPrompt(q)), { signal: ctl.signal });
-    clearTimeout(to);
-    if (!r.ok) throw 0;
-    answer = (await r.text()).trim();
-    if (!answer) throw 0;
-  } catch(e) {
-    answer = 'معلش، الاتصال وقف عندي دلوقتي. جرّب تاني بعد ثواني 🌹';
+  if (prod) {
+    // product question: answer locally from the KB, no network needed
+    await sleep(900);
+    answer = prod.intro || ('ده ' + prod.name + ' من إكسسوارات Vantec.');
+  } else {
+    try {
+      const ctl = new AbortController();
+      const to = setTimeout(() => ctl.abort(), 25000);
+      const r = await fetch('https://text.pollinations.ai/' + encodeURIComponent(buildPrompt(q)), { signal: ctl.signal });
+      clearTimeout(to);
+      if (!r.ok) throw 0;
+      answer = (await r.text()).trim();
+      if (!answer) throw 0;
+    } catch(e) {
+      answer = 'معلش، الاتصال وقف عندي دلوقتي. جرّب تاني بعد ثواني 🌹';
+    }
   }
   showBubble(answer);
-  playKey(answer.startsWith('معلش') ? 'fetch_error' : 'answer_ready');
+  playKey(answer.startsWith('معلش') ? 'fetch_error' : (prod ? 'box_intro' : 'answer_ready'));
   setPose(answer.startsWith('معلش') ? 'rest' : (Math.random() < .5 ? 'like' : 'clap'));
   if (prod && !answer.startsWith('معلش')) presentProduct(prod);
   await sleep(2600);
