@@ -68,6 +68,18 @@
   #shelves { position:fixed; inset:0; z-index:1; pointer-events:none; }
   .shelfimg { position:absolute; width:2.5vw; min-width:22px; object-fit:contain;
     filter:drop-shadow(0 2px 2px rgba(0,0,0,.4)); transition:opacity .4s; opacity:.95; }
+  #matchRow { position:fixed; top:54px; left:0; right:0; z-index:7; display:none; justify-content:center;
+    flex-wrap:wrap; gap:6px; padding:0 10px; pointer-events:none; }
+  #matchRow.on { display:flex; }
+  .mchip { pointer-events:auto; cursor:pointer; width:88px; text-align:center; border-radius:10px;
+    background:rgba(23,52,110,.55); border:1px solid rgba(255,255,255,.35); padding:5px 4px 4px;
+    backdrop-filter:blur(5px); transition:transform .15s, outline .15s; }
+  .mchip:active { transform:scale(.94); }
+  .mchip img { width:46px; height:46px; object-fit:contain; display:block; margin:0 auto 2px;
+    filter:drop-shadow(0 2px 2px rgba(0,0,0,.4)); }
+  .mchip .nm { direction:ltr; font-size:9px; line-height:1.2; color:#fff; overflow:hidden;
+    display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+  .mchip.cur { outline:2px solid #ffd34d; }
   #flyImg { position:fixed; z-index:6; object-fit:contain; pointer-events:none;
     opacity:0; filter:drop-shadow(0 6px 10px rgba(0,0,0,.45)); }
   #langBtn {
@@ -127,6 +139,7 @@
 <div class="bubble" id="bubble"></div>
 <div id="bg"></div><div id="bgTint"></div>
 <div id="shelves"></div>
+<div id="matchRow"></div>
 <img id="flyImg" alt="">
 <div id="boxwrap"><img id="prodImg" alt=""><img id="boxImg" alt=""></div>
 <button id="langBtn">EN</button>
@@ -143,7 +156,7 @@
 const POSE_KEYS = ['rest','clap','like','point','hold'];
 const poses = {};
 for (const k of POSE_KEYS) poses[k] = document.getElementById('p-'+k);
-const V = '?v=19';
+const V = '?v=20';
 let boxArt = null, voiceClips = {}, kbProducts = [];
 let holdPlate = null; // data URL of the plain hold pose plate
 
@@ -284,6 +297,51 @@ function waitClipEnd(gen) { // resolves when the playing clip ends, the question
 function endAsk(gen) {
   if (gen !== undefined && gen !== askGen) return; // a newer question owns the mic
   busy = false; curProdId = null;
+}
+
+// ---------- matched-products chooser (only when a query hits several similar products) ----------
+const matchRow = document.getElementById('matchRow');
+function hideMatchRow() { matchRow.classList.remove('on'); matchRow.innerHTML = ''; }
+function showMatchRow(prods) {
+  matchRow.innerHTML = '';
+  for (const p of prods) {
+    if (!p.image) continue;
+    const chip = document.createElement('div');
+    chip.className = 'mchip'; chip.dataset.pid = p.id;
+    const im = document.createElement('img');
+    im.src = p.image.startsWith('data:') ? p.image : 'data:image/webp;base64,' + p.image;
+    im.alt = p.name || '';
+    const nm = document.createElement('div');
+    nm.className = 'nm'; nm.textContent = p.name || p.id;
+    chip.appendChild(im); chip.appendChild(nm);
+    chip.onclick = () => pickProduct(p);
+    matchRow.appendChild(chip);
+  }
+  matchRow.classList.toggle('on', matchRow.children.length > 0);
+}
+function markRowCurrent(id) {
+  for (const c of matchRow.children) c.classList.toggle('cur', c.dataset.pid === id);
+}
+async function pickProduct(p) { // clicking a shown match = asking him about that product
+  if (busy && curProdId === p.id) return; // he is already talking about it
+  if (busy) { // a different product: cut the current speech, per his rules
+    askGen++; audio.pause(); endAsk();
+    for (let i = 0; i < 10 && boxBusy; i++) await sleep(200);
+  }
+  busy = true;
+  const gen = ++askGen;
+  curProdId = p.id;
+  markRowCurrent(p.id);
+  showBubble((lang === 'en' && p_intro_en(p)) || p.intro || p.name);
+  const ok = await presentProduct(p, gen);
+  if (gen !== askGen) return;
+  if (!ok) { const ck = await productClipKey(p); if (gen !== askGen) return; if (ck) { playKey(ck); await waitClipEnd(gen); } else await sleep(3500); }
+  if (gen !== askGen) return;
+  setPose(Math.random() < .5 ? 'like' : 'clap');
+  await sleep(2600);
+  if (gen !== askGen) return;
+  if (!inHand) setPose('rest');
+  endAsk();
 }
 
 // ---------- gestures (by text request only) ----------
@@ -512,24 +570,18 @@ function showBubble(t) { bubble.textContent = t; bubble.classList.add('on'); }
 function hideBubble() { bubble.classList.remove('on'); }
 
 let KB = '';
-fetch('kb.json'+V).then(r => r.ok ? r.json() : null).then(j => {
-  if (!j) return;
-  if (j.text) KB = j.text;
-  kbProducts = j.products || [];
-  fetch('kb-products-1.json'+V).then(r => r.ok ? r.json() : {}).then(imgs => {
-    kbProducts.forEach((p, i) => { if (imgs[p.id]) { p.image = imgs[p.id]; shelfAdd(p, i); } });
-  }).catch(() => {});
-}).catch(() => {});
-fetch('kb-ext.json'+V).then(r => r.ok ? r.json() : null).then(j => {
-  if (!j) return;
-  if (j.text) KB += '\n\n' + j.text;
-  const ext = j.products || [];
-  kbProducts = kbProducts.concat(ext);
-  for (const pf of ['kb-ext-img-1.json','kb-ext-img-2.json','kb-ext-img-3.json'])
+Promise.all([ // one deterministic build: the two packs can no longer clobber each other
+  fetch('kb.json'+V).then(r => r.ok ? r.json() : null).catch(() => null),
+  fetch('kb-ext.json'+V).then(r => r.ok ? r.json() : null).catch(() => null)
+]).then(([j1, j2]) => {
+  if (j1 && j1.text) KB = j1.text;
+  if (j2 && j2.text) KB += '\n\n' + j2.text;
+  kbProducts = [...((j1 && j1.products) || []), ...((j2 && j2.products) || [])];
+  for (const pf of ['kb-products-1.json','kb-ext-img-1.json','kb-ext-img-2.json','kb-ext-img-3.json'])
     fetch(pf+V).then(r => r.ok ? r.json() : {}).then(imgs => {
       kbProducts.forEach((p, i) => { if (imgs[p.id] && !p.image) { p.image = imgs[p.id]; shelfAdd(p, i); } });
     }).catch(() => {});
-}).catch(() => {});
+});
 function buildPrompt(q) {
   if (lang === 'en') {
     let p = 'You are a friendly, elegant assistant dog specializing in Vantec accessories products, and you also answer general questions. Answer in simple, clear English in at most two sentences, with a correct and useful fact. If asked about specific people or the page owner, politely decline and explain you only cover the products and general questions.';
@@ -560,6 +612,7 @@ async function ask() {
 
   const g = detectGesture(q);
   if (g) {                                // gesture request: react, no network
+    hideMatchRow();
     await gesture(g);
     if (gen === askGen) endAsk();
     return;
@@ -571,6 +624,7 @@ async function ask() {
   const prods = findProducts(q);
   if (prods.length) {
     // product question (incl. short keywords like "gate" or "flange"): answered locally, never the network
+    if (prods.length > 1) showMatchRow(prods); else hideMatchRow(); // similar matches appear, clickable
     await sleep(900);
     if (gen !== askGen) return;
     playKey(vk('box_intro'));
@@ -578,6 +632,7 @@ async function ask() {
     for (const prod of prods) { // up to 3 matches, in sequence: each clip plays to the END before the next one starts
       if (gen !== askGen) return;
       curProdId = prod.id;
+      markRowCurrent(prod.id);
       const pAnswer = (lang === 'en' && p_intro_en(prod)) || prod.intro || prod.name;
       showBubble(pAnswer);
       const ok = await presentProduct(prod, gen);
@@ -594,6 +649,7 @@ async function ask() {
     return;
   }
   // general (non-product) question: network Q&A with graceful fallback
+  hideMatchRow();
   let answer;
   try {
     const ctl = new AbortController();
