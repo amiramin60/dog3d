@@ -143,7 +143,7 @@
 const POSE_KEYS = ['rest','clap','like','point','hold'];
 const poses = {};
 for (const k of POSE_KEYS) poses[k] = document.getElementById('p-'+k);
-const V = '?v=14';
+const V = '?v=15';
 let boxArt = null, voiceClips = {}, kbProducts = [];
 let holdPlate = null; // data URL of the plain hold pose plate
 
@@ -241,8 +241,8 @@ function unlockAudio() {
   if (!welcomePlayed && voiceClips[vk('welcome')]) {
     welcomePlayed = true;
     showBubble(STR[lang].welcome);
-    playKey(vk('welcome'));
     setTimeout(hideBubble, 9000);
+    setTimeout(() => playKey(vk('welcome')), 80); // let the muted unlock play settle before the real clip loads
   }
 }
 function tryAutoWelcome() {
